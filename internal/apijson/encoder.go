@@ -183,25 +183,31 @@ func (e *encoder) newArrayTypeEncoder(t reflect.Type) encoderFunc {
 	itemEncoder := e.typeEncoder(t.Elem())
 
 	return func(value reflect.Value) ([]byte, error) {
-		json := []byte("[]")
+		// Use bytes.Buffer for O(n) performance instead of sjson.SetRawBytes loop (O(n²))
+		// sjson re-parses the entire buffer on each call, causing quadratic behavior
+		var buf bytes.Buffer
+		buf.WriteByte('[')
+
 		for i := 0; i < value.Len(); i++ {
-			var value, err = itemEncoder(value.Index(i))
-			if err != nil {
-				return nil, err
-			}
-			if value == nil {
-				// Assume that empty items should be inserted as `null` so that the output array
-				// will be the same length as the input array
-				value = []byte("null")
+			if i > 0 {
+				buf.WriteByte(',')
 			}
 
-			json, err = sjson.SetRawBytes(json, "-1", value)
+			encoded, err := itemEncoder(value.Index(i))
 			if err != nil {
 				return nil, err
 			}
+			// Assume that empty items should be inserted as `null` so that the output array
+			// will be the same length as the input array
+			if encoded == nil {
+				encoded = []byte("null")
+			}
+
+			buf.Write(encoded)
 		}
 
-		return json, nil
+		buf.WriteByte(']')
+		return buf.Bytes(), nil
 	}
 }
 
